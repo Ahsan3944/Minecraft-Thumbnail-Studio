@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #111318;
+    color: #E8ECF2;
+    margin: 0;
+    padding: 0;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Custom compact dark studio scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #14171E;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #2C3342;
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3D4659;
+  }
+
+  /* Range input styling for precision numeric sliders */
+  input[type="range"].studio-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    background: #2A313F;
+    border-radius: 2px;
+    outline: none;
+  }
+
+  input[type="range"].studio-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    background: #10B981;
+    cursor: pointer;
+    border: 1px solid #064E3B;
+  }
+
+  input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+    background: #34D399;
+  }
+}
+
+.checkerboard-bg {
+  background-color: #1A1E26;
+  background-image:
+    linear-gradient(45deg, #232834 25%, transparent 25%),
+    linear-gradient(-45deg, #232834 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #232834 75%),
+    linear-gradient(-45deg, transparent 75%, #232834 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
