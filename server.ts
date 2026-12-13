@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { ByteLruCache } from './src/services/byteLruCache.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,8 +14,12 @@ interface CachedImage {
   contentType: string;
 }
 
-const imageCache = new Map<string, CachedImage>();
-const MAX_IMAGE_CACHE = 700;
+// Byte-budgeted LRU caches (F-04). Budgets are per cache; tune via env if needed.
+const CACHE_MB = (name: string, fallback: number) => {
+  const v = Number(process.env[name]);
+  return (Number.isFinite(v) && v > 0 ? v : fallback) * 1024 * 1024;
+};
+const imageCache = new ByteLruCache<CachedImage>(CACHE_MB('WIKI_IMAGE_CACHE_MB', 64), 700);
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB per proxied texture/skin
 
 async function readBoundedImageBuffer(
@@ -261,8 +266,8 @@ async function resolveWikiTitlesBatch(titles: string[]): Promise<Map<string, str
 const MOJANG_CDN_LATEST = 'https://assets.mcasset.cloud/1.21.11/assets/minecraft/textures/';
 const MOJANG_CDN_PRIMARY = 'https://assets.mcasset.cloud/1.21.4/assets/minecraft/textures/';
 const MOJANG_CDN_FALLBACK = 'https://assets.mcasset.cloud/1.21.1/assets/minecraft/textures/';
-const mojangCache = new Map<string, CachedImage>();
-const MAX_MOJANG_CACHE = 1000;
+// NOTE: assets.mcasset.cloud is a third-party community mirror of Minecraft Java assets, NOT an official Mojang service.
+const mojangCache = new ByteLruCache<CachedImage>(CACHE_MB('MOJANG_TEXTURE_CACHE_MB', 64), 1000);
 
 async function createServer() {
   const app = express();
@@ -281,7 +286,7 @@ async function createServer() {
   });
   app.use(express.json({ limit: '2mb' }));
 
-  // 0. Official Mojang Java Edition Texture Proxy (pixel-perfect vanilla 1.21.11/1.21.4/1.21.1 PNGs)
+  // 0. Minecraft Java texture proxy via the third-party mirror assets.mcasset.cloud (vanilla 1.21.11/1.21.4/1.21.1 PNGs)
   app.get('/api/mojang/texture', async (req, res) => {
     const rawPath = typeof req.query.path === 'string' ? req.query.path.trim() : '';
     // Strict allowlist: lowercase alphanumeric, underscores, slashes, ending in .png, no traversal
@@ -329,10 +334,6 @@ async function createServer() {
         res.status(404).json({ error: `Official texture not found: ${rawPath}` });
         return;
       }
-      if (mojangCache.size >= MAX_MOJANG_CACHE) {
-        const firstKey = mojangCache.keys().next().value;
-        if (firstKey) mojangCache.delete(firstKey);
-      }
       mojangCache.set(rawPath, { buffer, contentType });
       res.setHeader('Content-Type', contentType);
       res.setHeader('Cache-Control', 'public, max-age=86400');
@@ -353,8 +354,7 @@ async function createServer() {
     contentType: string;
     fetchedAt: number;
   }
-  const playerSkinCache = new Map<string, CachedPlayerSkin>();
-  const MAX_PLAYER_SKIN_CACHE = 180;
+  const playerSkinCache = new ByteLruCache<CachedPlayerSkin>(CACHE_MB('PLAYER_SKIN_CACHE_MB', 16), 180);
 
   async function resolveOfficialMojangPlayerSkin(rawUsername: string): Promise<CachedPlayerSkin | null> {
     const clean = rawUsername.trim();
@@ -425,10 +425,6 @@ async function createServer() {
       fetchedAt: Date.now(),
     };
 
-    if (playerSkinCache.size >= MAX_PLAYER_SKIN_CACHE) {
-      const firstKey = playerSkinCache.keys().next().value;
-      if (firstKey) playerSkinCache.delete(firstKey);
-    }
     playerSkinCache.set(key, record);
     return record;
   }
@@ -532,10 +528,6 @@ async function createServer() {
       if (!buffer) {
         res.status(413).json({ error: 'Upstream image exceeds maximum allowed size' });
         return;
-      }
-      if (imageCache.size >= MAX_IMAGE_CACHE) {
-        const firstKey = imageCache.keys().next().value;
-        if (firstKey) imageCache.delete(firstKey);
       }
       imageCache.set(cacheKey, { buffer, contentType });
       res.setHeader('Content-Type', contentType);
