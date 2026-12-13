@@ -25,11 +25,25 @@ async function readBoundedImageBuffer(
   if (Number.isFinite(cl) && cl > maxBytes) {
     return null;
   }
-  const arrBuf = await upstream.arrayBuffer();
-  if (arrBuf.byteLength > maxBytes) {
-    return null;
+  const reader = upstream.body?.getReader();
+  if (!reader) {
+    const arrBuf = await upstream.arrayBuffer();
+    return arrBuf.byteLength > maxBytes ? null : Buffer.from(arrBuf);
   }
-  return Buffer.from(arrBuf);
+  // Stream the body and abort as soon as the limit is exceeded (no content-length needed).
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
 }
 
 let cachedCoreSync: {
@@ -252,6 +266,19 @@ const MAX_MOJANG_CACHE = 1000;
 
 async function createServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    // Report-Only first: observe violations in the browser console before enforcing.
+    res.setHeader(
+      'Content-Security-Policy-Report-Only',
+      "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+    );
+    next();
+  });
   app.use(express.json({ limit: '2mb' }));
 
   // 0. Official Mojang Java Edition Texture Proxy (pixel-perfect vanilla 1.21.11/1.21.4/1.21.1 PNGs)
