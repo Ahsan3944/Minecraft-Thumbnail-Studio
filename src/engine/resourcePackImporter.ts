@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { assertZipWithinLimits } from './zipLimits';
 import type { ResourcePackAssetItem, ResourcePackRecord } from '../types/studio';
 
 const PACK_FORMAT_TO_VERSION: Record<number, string> = {
@@ -84,6 +85,7 @@ export async function importResourcePackArchive(
   if (signal?.aborted) throw new Error('Import cancelled');
 
   const zip = await JSZip.loadAsync(buffer);
+  assertZipWithinLimits(zip.files as any, buffer.byteLength);
   if (signal?.aborted) throw new Error('Import cancelled');
 
   let packFormat = 34;
