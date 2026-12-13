@@ -9,6 +9,9 @@ import { BackgroundBuilderBar } from './components/BackgroundBuilderBar';
 import { StudioModals } from './components/StudioModals';
 import { useStudioStore } from './store/useStudioStore';
 import { serializeProject } from './engine/projectSchema';
+import { saveSnapshot } from './services/projectStorage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { RecoverSessionBanner } from './components/RecoverSessionBanner';
 
 export default function App() {
   const leftPanelOpen = useStudioStore((s) => s.leftPanelOpen);
@@ -31,8 +34,32 @@ export default function App() {
   // Periodic background autosave (localStorage recovery) & initial Official Minecraft Wiki sync
   useEffect(() => {
     void useStudioStore.getState().syncOfficialMinecraftWiki(true);
+    let lastJson = '';
+    let lastWarnAt = 0;
     const interval = window.setInterval(() => {
-      useStudioStore.getState().saveAutosave();
+      const s = useStudioStore.getState();
+      s.saveAutosave();
+      // Full-fidelity autosave to IndexedDB (keeps large background worlds). Failures are surfaced, not swallowed.
+      try {
+        const proj = s.buildProjectFile();
+        const json = serializeProject(proj);
+        if (json === lastJson) return;
+        saveSnapshot(json, proj.name || 'project')
+          .then(() => {
+            lastJson = json;
+          })
+          .catch((err: unknown) => {
+            console.error('Autosave failed', err);
+            if (Date.now() - lastWarnAt > 5 * 60 * 1000) {
+              lastWarnAt = Date.now();
+              useStudioStore
+                .getState()
+                .notify('Autosave failed: your browser storage may be full. Save a .uoproj file (Ctrl+S).', 'error');
+            }
+          });
+      } catch (err) {
+        console.error('Autosave serialization failed', err);
+      }
     }, 30000);
     return () => window.clearInterval(interval);
   }, []);
@@ -173,7 +200,9 @@ export default function App() {
 
       <main className="relative flex-1 flex min-h-0 overflow-hidden">
         {!zenMode && leftPanelOpen && <LeftAssetPanel />}
-        <Viewport3D />
+        <ErrorBoundary label="the 3D viewport">
+          <Viewport3D />
+        </ErrorBoundary>
         {showSideBgDrawer && <BackgroundBuilderBar />}
         {!zenMode && rightPanelOpen && !showSideBgDrawer && <RightInspectorPanel />}
 
@@ -196,6 +225,7 @@ export default function App() {
       {!zenMode && timelineOpen && !showBottomBgDrawer && <AnimationTimeline />}
 
       <StudioModals />
+      <RecoverSessionBanner />
 
       {toast && (
         <div
